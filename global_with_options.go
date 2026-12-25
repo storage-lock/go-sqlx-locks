@@ -3,6 +3,8 @@ package sqlx_locks
 import (
 	"context"
 
+	sqldb_storage "github.com/storage-lock/go-sqldb-storage"
+
 	"github.com/jmoiron/sqlx"
 	storage_lock "github.com/storage-lock/go-storage-lock"
 )
@@ -30,4 +32,23 @@ func NewSqlxLockWithOptions(ctx context.Context, db *sqlx.DB, options *storage_l
 		return nil, err
 	}
 	return factory.CreateLockWithOptions(options)
+}
+
+// NewSqlxLockWithStorageOptions 在创建锁的同时指定底层 Storage 的可选参数。
+//
+// 与 NewSqlxLockWithOptions 的区别：StorageLockOptions 的 TimeProvider 只作用于
+// StorageLock 自身与租约判定；Sweep/SweepStale 用的是 storage.GetTime
+// （见 go-storage-lock/sweep.go），要覆盖全部时间口径必须注入到 Storage 一层。
+func NewSqlxLockWithStorageOptions(ctx context.Context, db *sqlx.DB, lockId string, storageOptions *sqldb_storage.SqlDbStorageOptions, lockOptions *storage_lock.StorageLockOptions) (*storage_lock.StorageLock, error) {
+	factory, err := NewSqlxLockFactoryWithOptions(ctx, db, storageOptions)
+	if err != nil {
+		return nil, err
+	}
+	if lockOptions == nil {
+		return factory.CreateLock(lockId)
+	}
+	if lockOptions.LockId == "" {
+		lockOptions.LockId = lockId
+	}
+	return factory.CreateLockWithOptions(lockOptions)
 }

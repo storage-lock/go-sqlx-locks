@@ -1,6 +1,7 @@
 package sqlx_locks
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"github.com/jmoiron/sqlx"
@@ -15,18 +16,29 @@ type SqlxLockFactory struct {
 }
 
 func NewSqlxLockFactory(db *sqlx.DB) (*SqlxLockFactory, error) {
+	return NewSqlxLockFactoryWithOptions(context.Background(), db, nil)
+}
+
+// NewSqlxLockFactoryWithOptions 与 NewSqlxLockFactory 相同，额外透传底层 Storage
+// 的可选参数。
+//
+// T4 底座审查：本包装结构体只有 *sqlx.DB，没有地方放 TimeProvider，于是经由
+// sqldb_storage 建出来的 Storage 只能用数据库服务端时钟。需要换 NTP
+// （多机/容器时钟漂移）或想统一时间口径时用本入口。
+// storageOptions 可为 nil（等价于 NewSqlxLockFactory）。
+func NewSqlxLockFactoryWithOptions(ctx context.Context, db *sqlx.DB, storageOptions *sqldb_storage.SqlDbStorageOptions) (*SqlxLockFactory, error) {
 	if db == nil {
 		return nil, fmt.Errorf("db can not nil")
 	}
 
 	connectionManager := NewSqlxConnectionManager(db)
 
-	storage, err := CreateStorageForSqlxDb(db, connectionManager)
+	s, err := CreateStorageForSqlxDbWithOptions(ctx, db, connectionManager, storageOptions)
 	if err != nil {
 		return nil, err
 	}
 
-	factory := storage_lock_factory.NewStorageLockFactory[*sql.DB](storage, connectionManager)
+	factory := storage_lock_factory.NewStorageLockFactory[*sql.DB](s, connectionManager)
 
 	return &SqlxLockFactory{
 		db:                 db,
@@ -36,13 +48,18 @@ func NewSqlxLockFactory(db *sqlx.DB) (*SqlxLockFactory, error) {
 
 // CreateStorageForSqlxDb 尝试从sqlx创建Storage
 func CreateStorageForSqlxDb(db *sqlx.DB, connectionManager storage.ConnectionManager[*sql.DB]) (storage.Storage, error) {
+	return CreateStorageForSqlxDbWithOptions(context.Background(), db, connectionManager, nil)
+}
+
+// CreateStorageForSqlxDbWithOptions 同 CreateStorageForSqlxDb，可透传 Storage 可选参数。
+func CreateStorageForSqlxDbWithOptions(ctx context.Context, db *sqlx.DB, connectionManager storage.ConnectionManager[*sql.DB], storageOptions *sqldb_storage.SqlDbStorageOptions) (storage.Storage, error) {
 
 	// 先尝试根据驱动名称创建
-	storage, err := sqldb_storage.NewStorageByDriverName(db.DriverName(), connectionManager)
-	if storage != nil && err == nil {
-		return storage, err
+	s, err := sqldb_storage.NewStorageByDriverNameWithOptions(ctx, db.DriverName(), connectionManager, storageOptions)
+	if s != nil && err == nil {
+		return s, nil
 	}
 
 	// 再然后根据识别出来的名称创建
-	return sqldb_storage.NewStorageBySqlDb(db.DB, connectionManager)
+	return sqldb_storage.NewStorageBySqlDbWithOptions(ctx, db.DB, connectionManager, storageOptions)
 }
