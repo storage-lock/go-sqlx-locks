@@ -2,6 +2,7 @@ package sqlx_locks
 
 import (
 	"database/sql"
+	"fmt"
 	"github.com/jmoiron/sqlx"
 	sqldb_storage "github.com/storage-lock/go-sqldb-storage"
 	"github.com/storage-lock/go-storage"
@@ -14,6 +15,10 @@ type SqlxLockFactory struct {
 }
 
 func NewSqlxLockFactory(db *sqlx.DB) (*SqlxLockFactory, error) {
+	if db == nil {
+		return nil, fmt.Errorf("db can not nil")
+	}
+
 	connectionManager := NewSqlxConnectionManager(db)
 
 	storage, err := CreateStorageForSqlxDb(db, connectionManager)
